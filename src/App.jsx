@@ -58,27 +58,30 @@ const RANK_CONFIG = {
     borderCard: "border-zinc-700",
     waveBg: "bg-zinc-700/20",
     accentText: "text-zinc-200",
-    benefit: "5 cortes y en la 6ta visita 50% de descuento en productos"
+    target: 6,
+    benefit: "6to corte: facial gratis. Al pasar, subes a Premium"
   },
   premium: {
     label: "Cliente Premium",
     badge: "PREMIUM",
     badgeClass: "bg-sky-500/20 text-sky-300 border-sky-400/50",
-    cardGradient: "from-zinc-900 via-slate-950 to-sky-950/50",
-    borderCard: "border-sky-400/60",
-    waveBg: "bg-sky-500/20",
+    cardGradient: "from-zinc-900 via-slate-950 to-sky-950/55",
+    borderCard: "border-sky-400/65",
+    waveBg: "bg-sky-500/25",
     accentText: "text-sky-300",
-    benefit: "Prioridad en agenda + 50% en productos cada 6ta visita"
+    target: 3,
+    benefit: "Cada 3ra visita: facial gratis"
   },
   vip: {
     label: "Cliente VIP",
     badge: "VIP",
     badgeClass: "bg-amber-500/20 text-amber-300 border-amber-400/60",
-    cardGradient: "from-zinc-900 via-zinc-950 to-amber-950/55",
-    borderCard: "border-amber-400/70",
-    waveBg: "bg-amber-500/25",
+    cardGradient: "from-zinc-900 via-zinc-950 to-amber-950/60",
+    borderCard: "border-amber-400/75",
+    waveBg: "bg-amber-500/30",
     accentText: "text-amber-400",
-    benefit: "Atención VIP + beneficios exclusivos y 50% en productos cada 6ta visita"
+    target: 3,
+    benefit: "Rango VIP: facial gratis cada 3ra visita"
   }
 };
 
@@ -86,6 +89,11 @@ function getRankFromCycles(cycles = 0) {
   if (cycles >= 2) return "vip";
   if (cycles >= 1) return "premium";
   return "normal";
+}
+
+function getRewardTarget(rank) {
+  const key = (rank || "normal").toLowerCase();
+  return (RANK_CONFIG[key] || RANK_CONFIG.normal).target;
 }
 
 function phoneToAuthEmail(phone) {
@@ -234,7 +242,8 @@ export default function App() {
                 cardNumber: generateCardNumber(firebaseUser.uid),
                 cuts: 0,
                 ciclosCompletados: 0,
-                rango: "normal"
+                rango: "normal",
+                facialGratisDisponible: false
               });
             }
             setAuthLoading(false);
@@ -400,6 +409,7 @@ export default function App() {
           cuts: 0,
           ciclosCompletados: 0,
           rango: "normal",
+          facialGratisDisponible: false,
           ultimoCorte: null
         };
         await setDoc(doc(db, "usuarios", cred.user.uid), newProfile);
@@ -474,17 +484,20 @@ export default function App() {
     const nowIso = new Date().toISOString();
     const prefix = origin === "qr" ? "[QR] " : "";
 
-    if ((client.cuts || 0) >= 5) {
-      const nextCycles = (client.ciclosCompletados || 0) + 1;
+    const currentCycles = client.ciclosCompletados || 0;
+    const prevRank = (client.rango || getRankFromCycles(currentCycles)).toLowerCase();
+    const target = getRewardTarget(prevRank);
+    const currentCuts = client.cuts || 0;
+
+    if (client.facialGratisDisponible || currentCuts >= target) {
+      const nextCycles = currentCycles + 1;
       const nextRank = getRankFromCycles(nextCycles);
-      const prevRank = (
-        client.rango || getRankFromCycles(client.ciclosCompletados || 0)
-      ).toLowerCase();
 
       await updateDoc(clientRef, {
         cuts: 0,
         ciclosCompletados: nextCycles,
         rango: nextRank,
+        facialGratisDisponible: false,
         ultimoCorte: nowIso
       });
 
@@ -493,19 +506,24 @@ export default function App() {
           ? ` ¡Subió de rango a ${RANK_CONFIG[nextRank].label}!`
           : "";
 
-      const msg = `${prefix}50% de descuento en productos canjeado para ${client.nombre} (${client.cardNumber}). Tarjeta reiniciada a 0/5.${rankUpMsg}`;
+      const msg = `${prefix}Facial gratis canjeado para ${client.nombre} (${client.cardNumber}). Tarjeta reiniciada a 0/${getRewardTarget(nextRank)}.${rankUpMsg}`;
       setFeedback(msg);
       return msg;
     }
 
-    const nextCuts = (client.cuts || 0) + 1;
-    await updateDoc(clientRef, { cuts: nextCuts, ultimoCorte: nowIso });
+    const nextCuts = currentCuts + 1;
+    const unlockedReward = nextCuts >= target;
+
+    await updateDoc(clientRef, {
+      cuts: nextCuts,
+      facialGratisDisponible: unlockedReward,
+      ultimoCorte: nowIso
+    });
     await addBarberEarnings(1, 150);
 
-    const msg =
-      nextCuts === 5
-        ? `${prefix}¡5/5 cortes! ${client.nombre} desbloqueó 50% de descuento en productos para su 6ta visita.`
-        : `${prefix}+1 sello agregado a ${client.nombre} (${nextCuts}/5).`;
+    const msg = unlockedReward
+      ? `${prefix}¡${target}/${target} cortes! ${client.nombre} desbloqueó un facial gratis.`
+      : `${prefix}+1 sello agregado a ${client.nombre} (${nextCuts}/${target}).`;
     setFeedback(msg);
     return msg;
   }
@@ -709,6 +727,9 @@ export default function App() {
     userProfile?.rango || getRankFromCycles(userProfile?.ciclosCompletados || 0)
   ).toLowerCase();
   const rankInfo = RANK_CONFIG[clientRankKey] || RANK_CONFIG.normal;
+  const rewardTarget = rankInfo.target;
+  const clientCuts = userProfile?.cuts || 0;
+  const hasFreeFacial = Boolean(userProfile?.facialGratisDisponible) || clientCuts >= rewardTarget;
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 pb-14">
@@ -945,19 +966,19 @@ export default function App() {
                   <p className="text-xs text-zinc-300">{rankInfo.benefit}</p>
                 </div>
                 <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-zinc-800 text-zinc-200 shrink-0 ml-2">
-                  {userProfile.cuts || 0} / 5
+                  {clientCuts} / {rewardTarget}
                 </span>
               </div>
 
               <div className="grid grid-cols-3 gap-3">
-                {[1, 2, 3, 4, 5, 6].map((slot) => {
-                  const isSixth = slot === 6;
-                  const active = isSixth ? (userProfile.cuts || 0) >= 5 : slot <= (userProfile.cuts || 0);
+                {Array.from({ length: rewardTarget }, (_, idx) => idx + 1).map((slot) => {
+                  const isRewardSlot = slot === rewardTarget;
+                  const active = isRewardSlot ? hasFreeFacial : slot <= clientCuts;
                   return (
                     <div
                       key={slot}
                       className={`rounded-2xl p-3.5 text-center border transition ${
-                        isSixth
+                        isRewardSlot
                           ? active
                             ? "bg-emerald-500 text-zinc-950 border-emerald-400 font-extrabold"
                             : "bg-zinc-950 border-dashed border-emerald-500/40 text-emerald-400"
@@ -966,9 +987,9 @@ export default function App() {
                           : "bg-zinc-950 border-zinc-800 text-zinc-500"
                       }`}
                     >
-                      <i className={`fa-solid ${isSixth ? "fa-tag" : "fa-scissors"} text-lg`}></i>
+                      <i className={`fa-solid ${isRewardSlot ? "fa-spa" : "fa-scissors"} text-lg`}></i>
                       <p className="text-[11px] mt-1">
-                        {isSixth ? "50% Productos" : `Corte #${slot}`}
+                        {isRewardSlot ? "Facial Gratis" : `Corte #${slot}`}
                       </p>
                     </div>
                   );
@@ -1006,7 +1027,7 @@ export default function App() {
 
             <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-bold text-sm text-white">Sellar Corte / Canjear 50% en Productos</h2>
+                <h2 className="font-bold text-sm text-white">Sellar Corte / Canjear Facial Gratis</h2>
                 <button
                   type="button"
                   onClick={() => {
@@ -1029,10 +1050,10 @@ export default function App() {
                     const rankKey = (
                       c.rango || getRankFromCycles(c.ciclosCompletados || 0)
                     ).toLowerCase();
-                    const rankLabel = (RANK_CONFIG[rankKey] || RANK_CONFIG.normal).badge;
+                    const cfg = RANK_CONFIG[rankKey] || RANK_CONFIG.normal;
                     return (
                       <option key={c.uid} value={c.uid}>
-                        {c.cardNumber} — {c.nombre} [{rankLabel}] ({c.cuts || 0}/5)
+                        {c.cardNumber} — {c.nombre} [{cfg.badge}] ({c.cuts || 0}/{cfg.target})
                       </option>
                     );
                   })}
