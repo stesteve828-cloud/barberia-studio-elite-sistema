@@ -51,7 +51,7 @@ const THEMES = {
 
 const RANK_CONFIG = {
   normal: {
-    label: "Cliente Normal",
+    label: "Cliente",
     badge: "NORMAL",
     badgeClass: "bg-zinc-950/75 text-zinc-100 border-zinc-400/50",
     bgImage: "/TarjetaNormal.png",
