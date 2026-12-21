@@ -53,48 +53,33 @@ const RANK_CONFIG = {
   normal: {
     label: "Cliente Normal",
     badge: "NORMAL",
-    badgeClass: "bg-zinc-900/80 text-zinc-200 border-zinc-400/50",
-    cardStyle: {
-      background:
-        "radial-gradient(circle at 50% 45%, rgba(212,175,55,0.12), transparent 55%), linear-gradient(145deg, #2b2e33 0%, #17191c 55%, #0e1012 100%)",
-      boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.16), 0 18px 36px rgba(0,0,0,0.65)"
-    },
-    borderCard: "border-zinc-400/50",
+    badgeClass: "bg-zinc-950/75 text-zinc-100 border-zinc-400/50",
+    bgImage: "/TarjetaNormal.png",
+    borderCard: "border-zinc-400/55",
     accentText: "text-zinc-200",
-    footerBarClass: "bg-zinc-950/80 border-t border-zinc-500/30 text-zinc-100",
-    watermarkText: "ES",
+    footerTextClass: "text-zinc-100",
     target: 6,
     benefit: "6to corte: facial gratis. Al pasar, subes a Plata"
   },
   plata: {
     label: "Cliente Plata",
     badge: "PLATA",
-    badgeClass: "bg-slate-900/85 text-slate-100 border-slate-300/60",
-    cardStyle: {
-      background:
-        "linear-gradient(135deg, #e5e7eb 0%, #cbd5e1 28%, #94a3b8 55%, #f1f5f9 80%, #64748b 100%)",
-      boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.55), 0 18px 36px rgba(0,0,0,0.6)"
-    },
-    borderCard: "border-slate-200/75",
-    accentText: "text-slate-900",
-    footerBarClass: "bg-slate-950/90 border-t border-slate-200/40 text-white",
-    watermarkText: "ELITE",
+    badgeClass: "bg-slate-950/75 text-slate-100 border-slate-300/60",
+    bgImage: "/TarjetaPlateada.png",
+    borderCard: "border-slate-300/75",
+    accentText: "text-slate-100",
+    footerTextClass: "text-white",
     target: 3,
     benefit: "Rango Plata: facial gratis cada 3ra visita. Siguiente rango: VIP"
   },
   vip: {
     label: "Cliente VIP",
     badge: "VIP",
-    badgeClass: "bg-zinc-950/85 text-amber-300 border-amber-300/70",
-    cardStyle: {
-      background:
-        "linear-gradient(135deg, #f3d58d 0%, #c89d42 32%, #8a641d 60%, #e7c26b 85%, #6e4e14 100%)",
-      boxShadow: "inset 0 0 0 1px rgba(255,235,175,0.65), 0 18px 38px rgba(0,0,0,0.7)"
-    },
+    badgeClass: "bg-zinc-950/80 text-amber-300 border-amber-300/70",
+    bgImage: "/TarjetaDorada.png",
     borderCard: "border-amber-300/80",
     accentText: "text-amber-300",
-    footerBarClass: "bg-slate-950/90 border-t border-amber-300/45 text-amber-50",
-    watermarkText: "VIP",
+    footerTextClass: "text-amber-50",
     target: 3,
     benefit: "Rango VIP: atención prioritaria y facial gratis cada 3ra visita"
   }
@@ -915,66 +900,58 @@ export default function App() {
           <div className="space-y-5">
             <div className="rounded-[2rem] bg-zinc-900 border border-zinc-800 p-5 sm:p-6 shadow-2xl space-y-6">
               <div
-                style={rankInfo.cardStyle}
-                className={`relative overflow-hidden aspect-[1.6/1] w-full rounded-2xl border-2 ${rankInfo.borderCard} p-5 flex flex-col justify-between shadow-xl`}
+                className={`relative overflow-hidden aspect-[1.6/1] w-full rounded-2xl border-2 ${rankInfo.borderCard} shadow-2xl`}
               >
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center select-none">
-                  <span className="font-serif text-7xl sm:text-8xl font-black tracking-[0.22em] text-white/[0.08]">
-                    {rankInfo.watermarkText}
-                  </span>
-                </div>
+                <img
+                  src={rankInfo.bgImage}
+                  alt={`Tarjeta ${rankInfo.label}`}
+                  className="absolute inset-0 w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-black/35" />
 
-                <div className="relative z-10 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <img
-                      src="/logo-elite.jpg"
-                      alt="Logo Barbería y Studio Élite"
-                      className={`w-9 h-9 rounded-lg object-cover border ${rankInfo.borderCard} shrink-0`}
-                    />
-                    <div className="leading-tight min-w-0">
-                      <p className="text-[11px] font-bold text-white drop-shadow truncate">Barbería</p>
-                      <p className={`text-xs font-black tracking-wide drop-shadow truncate ${rankInfo.accentText}`}>
-                        STUDIO ÉLITE
+                <div className="relative z-10 h-full p-5 flex flex-col justify-between">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-extrabold tracking-widest uppercase text-white/95 drop-shadow">
+                      Studio Élite
+                    </span>
+                    <span
+                      className={`text-[10px] font-black tracking-wider px-2.5 py-1 rounded-full border shrink-0 ${rankInfo.badgeClass}`}
+                    >
+                      {rankInfo.badge}
+                    </span>
+                  </div>
+
+                  <div className="my-auto">
+                    <p className="font-mono text-lg sm:text-xl font-bold tracking-[0.16em] text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)] whitespace-nowrap overflow-x-auto">
+                      {formattedCardNumber}
+                    </p>
+                  </div>
+
+                  <div
+                    className={`flex items-end justify-between gap-2 text-[11px] drop-shadow ${rankInfo.footerTextClass}`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[9px] opacity-80">Cliente</p>
+                      <p className="font-semibold truncate max-w-[100px] sm:max-w-[130px]">
+                        {userProfile.nombre || "Cliente Élite"}
                       </p>
                     </div>
+                    <div className="min-w-0">
+                      <p className="text-[9px] opacity-80">Teléfono</p>
+                      <p className="font-mono font-semibold truncate">
+                        {userProfile.telefono || "—"}
+                      </p>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[9px] opacity-80">ID Cliente</p>
+                      <p className="font-mono font-semibold truncate">
+                        {eliteId}
+                      </p>
+                    </div>
+                    <span className={`font-black italic tracking-widest text-sm shrink-0 ${rankInfo.accentText}`}>
+                      {rankInfo.badge}
+                    </span>
                   </div>
-                  <span
-                    className={`text-[10px] font-black tracking-wider px-2.5 py-1 rounded-full border shrink-0 ${rankInfo.badgeClass}`}
-                  >
-                    {rankInfo.badge}
-                  </span>
-                </div>
-
-                <div className="relative z-10 my-auto">
-                  <p className="font-mono text-lg sm:text-xl font-bold tracking-[0.16em] text-white drop-shadow whitespace-nowrap overflow-x-auto">
-                    {formattedCardNumber}
-                  </p>
-                </div>
-
-                <div
-                  className={`relative z-10 -mx-5 -mb-5 px-5 py-3 rounded-t-[100%] flex items-end justify-between gap-2 text-[11px] ${rankInfo.footerBarClass}`}
-                >
-                  <div className="min-w-0">
-                    <p className="text-[9px] opacity-75">Cliente</p>
-                    <p className="font-semibold truncate max-w-[100px] sm:max-w-[130px]">
-                      {userProfile.nombre || "Cliente Élite"}
-                    </p>
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-[9px] opacity-75">Teléfono</p>
-                    <p className="font-mono font-semibold truncate">
-                      {userProfile.telefono || "—"}
-                    </p>
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-[9px] opacity-75">ID Cliente</p>
-                    <p className="font-mono font-semibold truncate">
-                      {eliteId}
-                    </p>
-                  </div>
-                  <span className={`font-black italic tracking-widest text-sm shrink-0 ${rankInfo.accentText}`}>
-                    {rankInfo.badge}
-                  </span>
                 </div>
               </div>
 
