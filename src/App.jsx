@@ -49,6 +49,45 @@ const THEMES = {
   }
 };
 
+const RANK_CONFIG = {
+  normal: {
+    label: "Cliente Normal",
+    badge: "NORMAL",
+    badgeClass: "bg-zinc-800 text-zinc-200 border-zinc-600",
+    cardGradient: "from-zinc-900 via-zinc-950 to-zinc-900",
+    borderCard: "border-zinc-700",
+    waveBg: "bg-zinc-700/20",
+    accentText: "text-zinc-200",
+    benefit: "5 cortes y en la 6ta visita 50% de descuento en productos"
+  },
+  premium: {
+    label: "Cliente Premium",
+    badge: "PREMIUM",
+    badgeClass: "bg-sky-500/20 text-sky-300 border-sky-400/50",
+    cardGradient: "from-zinc-900 via-slate-950 to-sky-950/50",
+    borderCard: "border-sky-400/60",
+    waveBg: "bg-sky-500/20",
+    accentText: "text-sky-300",
+    benefit: "Prioridad en agenda + 50% en productos cada 6ta visita"
+  },
+  vip: {
+    label: "Cliente VIP",
+    badge: "VIP",
+    badgeClass: "bg-amber-500/20 text-amber-300 border-amber-400/60",
+    cardGradient: "from-zinc-900 via-zinc-950 to-amber-950/55",
+    borderCard: "border-amber-400/70",
+    waveBg: "bg-amber-500/25",
+    accentText: "text-amber-400",
+    benefit: "Atención VIP + beneficios exclusivos y 50% en productos cada 6ta visita"
+  }
+};
+
+function getRankFromCycles(cycles = 0) {
+  if (cycles >= 2) return "vip";
+  if (cycles >= 1) return "premium";
+  return "normal";
+}
+
 function phoneToAuthEmail(phone) {
   const clean = (phone || "").replace(/\D/g, "");
   return `${clean}@studioelite.local`;
@@ -193,7 +232,9 @@ export default function App() {
                 nombre: "Cliente Élite",
                 telefono: "",
                 cardNumber: generateCardNumber(firebaseUser.uid),
-                cuts: 0
+                cuts: 0,
+                ciclosCompletados: 0,
+                rango: "normal"
               });
             }
             setAuthLoading(false);
@@ -357,6 +398,8 @@ export default function App() {
           telefono: phoneOrEmail.replace(/\D/g, ""),
           cardNumber: generateCardNumber(phoneOrEmail),
           cuts: 0,
+          ciclosCompletados: 0,
+          rango: "normal",
           ultimoCorte: null
         };
         await setDoc(doc(db, "usuarios", cred.user.uid), newProfile);
@@ -432,8 +475,25 @@ export default function App() {
     const prefix = origin === "qr" ? "[QR] " : "";
 
     if ((client.cuts || 0) >= 5) {
-      await updateDoc(clientRef, { cuts: 0, ultimoCorte: nowIso });
-      const msg = `${prefix}50% de descuento en productos canjeado para ${client.nombre} (${client.cardNumber}). Tarjeta reiniciada a 0/5.`;
+      const nextCycles = (client.ciclosCompletados || 0) + 1;
+      const nextRank = getRankFromCycles(nextCycles);
+      const prevRank = (
+        client.rango || getRankFromCycles(client.ciclosCompletados || 0)
+      ).toLowerCase();
+
+      await updateDoc(clientRef, {
+        cuts: 0,
+        ciclosCompletados: nextCycles,
+        rango: nextRank,
+        ultimoCorte: nowIso
+      });
+
+      const rankUpMsg =
+        nextRank !== prevRank
+          ? ` ¡Subió de rango a ${RANK_CONFIG[nextRank].label}!`
+          : "";
+
+      const msg = `${prefix}50% de descuento en productos canjeado para ${client.nombre} (${client.cardNumber}). Tarjeta reiniciada a 0/5.${rankUpMsg}`;
       setFeedback(msg);
       return msg;
     }
@@ -645,6 +705,10 @@ export default function App() {
 
   const eliteId = (userProfile?.cardNumber || "ELITE-0000-0000").toUpperCase();
   const formattedCardNumber = eliteId.replace(/-/g, "  ");
+  const clientRankKey = (
+    userProfile?.rango || getRankFromCycles(userProfile?.ciclosCompletados || 0)
+  ).toLowerCase();
+  const rankInfo = RANK_CONFIG[clientRankKey] || RANK_CONFIG.normal;
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 pb-14">
@@ -815,10 +879,10 @@ export default function App() {
           <div className="space-y-5">
             <div className="rounded-[2rem] bg-zinc-900 border border-zinc-800 p-5 sm:p-6 shadow-2xl space-y-6">
               <div
-                className={`relative overflow-hidden aspect-[1.6/1] w-full rounded-2xl bg-gradient-to-br ${theme.cardGradient} border-2 ${theme.borderCard} p-5 flex flex-col justify-between shadow-xl`}
+                className={`relative overflow-hidden aspect-[1.6/1] w-full rounded-2xl bg-gradient-to-br ${rankInfo.cardGradient} border-2 ${rankInfo.borderCard} p-5 flex flex-col justify-between shadow-xl`}
               >
                 <div
-                  className={`pointer-events-none absolute -bottom-10 -left-6 w-[115%] h-24 rounded-[100%] ${theme.waveBg}`}
+                  className={`pointer-events-none absolute -bottom-10 -left-6 w-[115%] h-24 rounded-[100%] ${rankInfo.waveBg}`}
                 />
 
                 <div className="relative z-10 flex items-center justify-between gap-2">
@@ -826,17 +890,19 @@ export default function App() {
                     <img
                       src="/logo-elite.jpg"
                       alt="Logo Barbería y Studio Élite"
-                      className={`w-9 h-9 rounded-lg object-cover border ${theme.borderCard} shrink-0`}
+                      className={`w-9 h-9 rounded-lg object-cover border ${rankInfo.borderCard} shrink-0`}
                     />
                     <div className="leading-tight min-w-0">
                       <p className="text-[11px] font-bold text-white truncate">Barbería</p>
-                      <p className={`text-xs font-black tracking-wide truncate ${theme.accentText}`}>
+                      <p className={`text-xs font-black tracking-wide truncate ${rankInfo.accentText}`}>
                         STUDIO ÉLITE
                       </p>
                     </div>
                   </div>
-                  <span className="text-xs font-semibold tracking-wider text-zinc-200 shrink-0">
-                    Virtual VIP
+                  <span
+                    className={`text-[10px] font-black tracking-wider px-2.5 py-1 rounded-full border shrink-0 ${rankInfo.badgeClass}`}
+                  >
+                    {rankInfo.badge}
                   </span>
                 </div>
 
@@ -865,16 +931,19 @@ export default function App() {
                       {eliteId}
                     </p>
                   </div>
-                  <span className={`font-black italic tracking-widest text-sm shrink-0 ${theme.accentText}`}>
-                    ÉLITE
+                  <span className={`font-black italic tracking-widest text-sm shrink-0 ${rankInfo.accentText}`}>
+                    {rankInfo.badge}
                   </span>
                 </div>
               </div>
 
-              <div className="flex items-center justify-between">
-                <p className="text-xs text-zinc-300">
-                  5 cortes y en la <strong className="text-emerald-400">6ta visita 50% de descuento en productos</strong>:
-                </p>
+              <div className="flex items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <p className={`text-xs font-extrabold ${rankInfo.accentText}`}>
+                    {rankInfo.label} • {userProfile.ciclosCompletados || 0} ciclo(s)
+                  </p>
+                  <p className="text-xs text-zinc-300">{rankInfo.benefit}</p>
+                </div>
                 <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-zinc-800 text-zinc-200 shrink-0 ml-2">
                   {userProfile.cuts || 0} / 5
                 </span>
@@ -956,11 +1025,17 @@ export default function App() {
                   onChange={(e) => setSelectedClientId(e.target.value)}
                   className="flex-1 bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-white"
                 >
-                  {clientsList.map((c) => (
-                    <option key={c.uid} value={c.uid}>
-                      {c.cardNumber} — {c.nombre} ({c.cuts || 0}/5)
-                    </option>
-                  ))}
+                  {clientsList.map((c) => {
+                    const rankKey = (
+                      c.rango || getRankFromCycles(c.ciclosCompletados || 0)
+                    ).toLowerCase();
+                    const rankLabel = (RANK_CONFIG[rankKey] || RANK_CONFIG.normal).badge;
+                    return (
+                      <option key={c.uid} value={c.uid}>
+                        {c.cardNumber} — {c.nombre} [{rankLabel}] ({c.cuts || 0}/5)
+                      </option>
+                    );
+                  })}
                 </select>
                 <button
                   onClick={handleStampClient}
