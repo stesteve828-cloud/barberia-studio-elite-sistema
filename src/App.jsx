@@ -49,6 +49,8 @@ const THEMES = {
   }
 };
 
+const RANK_ORDER = ["normal", "platino", "vip", "diamante"];
+
 const RANK_CONFIG = {
   normal: {
     label: "Cliente Normal",
@@ -121,6 +123,19 @@ function getRankFromCycles(cycles = 0) {
   if (cycles >= 2) return "vip";
   if (cycles >= 1) return "platino";
   return "normal";
+}
+
+function getNextRankOnCycleComplete(prevRank, nextCycles = 0) {
+  const normalizedPrev = normalizeRank(prevRank, 0);
+  const prevIdx = RANK_ORDER.indexOf(normalizedPrev);
+  const steppedRank =
+    prevIdx >= 0 && prevIdx < RANK_ORDER.length - 1
+      ? RANK_ORDER[prevIdx + 1]
+      : "diamante";
+  const cycleRank = getRankFromCycles(nextCycles);
+  return RANK_ORDER.indexOf(cycleRank) > RANK_ORDER.indexOf(steppedRank)
+    ? cycleRank
+    : steppedRank;
 }
 
 function getRewardTarget(rank, cycles = 0) {
@@ -197,7 +212,7 @@ function CardBackgroundImage({ rankInfo }) {
     return (
       <div
         style={rankInfo.fallbackStyle || undefined}
-        className="absolute inset-0 w-full h-full bg-zinc-900"
+        className="absolute inset-0 w-full h-full rounded-[inherit] bg-zinc-900"
       />
     );
   }
@@ -213,7 +228,7 @@ function CardBackgroundImage({ rankInfo }) {
           setExhausted(true);
         }
       }}
-      className="absolute inset-0 w-full h-full object-cover"
+      className="pointer-events-none select-none block absolute inset-0 w-full h-full max-w-none object-cover object-center rounded-[inherit]"
     />
   );
 }
@@ -558,7 +573,7 @@ export default function App() {
 
     if (client.facialGratisDisponible || currentCuts >= target) {
       const nextCycles = currentCycles + 1;
-      const nextRank = getRankFromCycles(nextCycles);
+      const nextRank = getNextRankOnCycleComplete(prevRank, nextCycles);
 
       await updateDoc(clientRef, {
         cuts: 0,
@@ -969,7 +984,7 @@ export default function App() {
                 className={`relative overflow-hidden aspect-[1.6/1] w-full rounded-2xl border-2 ${rankInfo.borderCard} shadow-2xl`}
               >
                 <CardBackgroundImage rankInfo={rankInfo} />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-black/35" />
+                <div className="pointer-events-none absolute inset-0 rounded-[inherit] bg-gradient-to-t from-black/65 via-black/10 to-black/30" />
 
                 <div className="relative z-10 h-full p-5 flex flex-col justify-between">
                   <div className="flex items-center justify-between gap-2">
