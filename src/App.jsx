@@ -56,8 +56,8 @@ const RANK_CONFIG = {
     label: "Cliente Normal",
     badge: "NORMAL",
     badgeClass: "bg-zinc-950/75 text-zinc-100 border-zinc-400/50",
-    bgImage: "/TarjetaNormal.png?v=3",
-    fallbackBgImages: ["/TarjetaNormal.png?v=2", "/TarjetaNormal.png"],
+    bgImage: "/TarjetaNormal.png?v=4",
+    fallbackBgImages: ["/TarjetaNormal.png?v=3", "/TarjetaNormal.png?v=2", "/TarjetaNormal.png"],
     borderCard: "border-zinc-400/55",
     accentText: "text-zinc-200",
     footerTextClass: "text-zinc-100",
@@ -68,8 +68,13 @@ const RANK_CONFIG = {
     label: "Cliente Platino",
     badge: "PLATINO",
     badgeClass: "bg-slate-950/75 text-slate-100 border-slate-300/60",
-    bgImage: "/TarjetaPlatino.png?v=3",
-    fallbackBgImages: ["/TarjetaPlatino.png?v=2", "/TarjetaPlateada.png?v=3", "/TarjetaPlateada.png"],
+    bgImage: "/TarjetaPlatino.png?v=4",
+    fallbackBgImages: [
+      "/TarjetaPlatino.png?v=3",
+      "/TarjetaPlateada.png?v=4",
+      "/TarjetaPlateada.png?v=2",
+      "/TarjetaPlateada.png"
+    ],
     borderCard: "border-slate-300/75",
     accentText: "text-slate-100",
     footerTextClass: "text-white",
@@ -80,8 +85,8 @@ const RANK_CONFIG = {
     label: "Cliente VIP",
     badge: "VIP",
     badgeClass: "bg-zinc-950/80 text-amber-300 border-amber-300/70",
-    bgImage: "/TarjetaDorada.png?v=3",
-    fallbackBgImages: ["/TarjetaDorada.png?v=2", "/TarjetaDorada.png"],
+    bgImage: "/TarjetaDorada.png?v=4",
+    fallbackBgImages: ["/TarjetaDorada.png?v=3", "/TarjetaDorada.png?v=2", "/TarjetaDorada.png"],
     borderCard: "border-amber-300/80",
     accentText: "text-amber-300",
     footerTextClass: "text-amber-50",
@@ -92,8 +97,8 @@ const RANK_CONFIG = {
     label: "Cliente Diamante",
     badge: "DIAMANTE",
     badgeClass: "bg-cyan-950/85 text-cyan-200 border-cyan-300/80",
-    bgImage: "/TarjetaDiamante.png?v=3",
-    fallbackBgImages: ["/TarjetaDiamante.png?v=2", "/TarjetaDiamante.png"],
+    bgImage: "/TarjetaDiamante.png?v=4",
+    fallbackBgImages: ["/TarjetaDiamante.png?v=3", "/TarjetaDiamante.png?v=2", "/TarjetaDiamante.png"],
     fallbackStyle: {
       background:
         "radial-gradient(circle at 20% 15%, rgba(165,243,252,0.45), transparent 45%), radial-gradient(circle at 85% 80%, rgba(192,132,252,0.35), transparent 50%), linear-gradient(135deg, #0f172a 0%, #164e63 48%, #312e81 100%)"
@@ -109,6 +114,7 @@ const RANK_CONFIG = {
 function normalizeRank(rank, cycles = 0) {
   const clean = (rank || "").toLowerCase().trim();
   if (clean === "diamante" || clean === "diamond") return "diamante";
+  if (cycles >= 3 && clean === "vip") return "diamante";
   if (clean === "vip") return "vip";
   if (clean === "platino" || clean === "plata" || clean === "premium") return "platino";
   if (clean === "normal") return "normal";
@@ -228,7 +234,7 @@ function CardBackgroundImage({ rankInfo }) {
           setExhausted(true);
         }
       }}
-      className="pointer-events-none select-none block absolute inset-0 w-full h-full max-w-none object-cover object-center rounded-[inherit]"
+      className="pointer-events-none select-none block absolute inset-0 w-full h-full object-cover object-center scale-[1.14] rounded-[inherit]"
     />
   );
 }
