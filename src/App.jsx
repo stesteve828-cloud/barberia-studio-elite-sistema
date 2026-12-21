@@ -51,32 +51,35 @@ const THEMES = {
 
 const RANK_CONFIG = {
   normal: {
-    label: "Cliente",
+    label: "Cliente Normal",
     badge: "NORMAL",
     badgeClass: "bg-zinc-950/75 text-zinc-100 border-zinc-400/50",
     bgImage: "/TarjetaNormal.png?v=2",
+    fallbackBgImage: "/TarjetaNormal.png",
     borderCard: "border-zinc-400/55",
     accentText: "text-zinc-200",
     footerTextClass: "text-zinc-100",
     target: 6,
-    benefit: "6to corte: facial gratis. Al pasar, subes a Plata"
+    benefit: "6to corte: facial gratis. Al pasar, subes a Platino"
   },
-  plata: {
-    label: "Cliente Plata",
-    badge: "PLATA",
+  platino: {
+    label: "Cliente Platino",
+    badge: "PLATINO",
     badgeClass: "bg-slate-950/75 text-slate-100 border-slate-300/60",
-    bgImage: "/TarjetaPlateada.png?v=2",
+    bgImage: "/TarjetaPlatino.png?v=2",
+    fallbackBgImage: "/TarjetaPlateada.png?v=2",
     borderCard: "border-slate-300/75",
     accentText: "text-slate-100",
     footerTextClass: "text-white",
     target: 3,
-    benefit: "Rango Plata: facial gratis cada 3ra visita. Siguiente rango: VIP"
+    benefit: "Rango Platino: facial gratis cada 3ra visita. Siguiente rango: VIP"
   },
   vip: {
     label: "Cliente VIP",
     badge: "VIP",
     badgeClass: "bg-zinc-950/80 text-amber-300 border-amber-300/70",
     bgImage: "/TarjetaDorada.png?v=2",
+    fallbackBgImage: "/TarjetaDorada.png",
     borderCard: "border-amber-300/80",
     accentText: "text-amber-300",
     footerTextClass: "text-amber-50",
@@ -85,14 +88,24 @@ const RANK_CONFIG = {
   }
 };
 
-function getRankFromCycles(cycles = 0) {
+function normalizeRank(rank, cycles = 0) {
+  const clean = (rank || "").toLowerCase().trim();
+  if (clean === "vip") return "vip";
+  if (clean === "platino" || clean === "plata" || clean === "premium") return "platino";
+  if (clean === "normal") return "normal";
   if (cycles >= 2) return "vip";
-  if (cycles >= 1) return "plata";
+  if (cycles >= 1) return "platino";
   return "normal";
 }
 
-function getRewardTarget(rank) {
-  const key = (rank || "normal").toLowerCase();
+function getRankFromCycles(cycles = 0) {
+  if (cycles >= 2) return "vip";
+  if (cycles >= 1) return "platino";
+  return "normal";
+}
+
+function getRewardTarget(rank, cycles = 0) {
+  const key = normalizeRank(rank, cycles);
   return (RANK_CONFIG[key] || RANK_CONFIG.normal).target;
 }
 
@@ -148,6 +161,27 @@ function BarberAvatar({ barber, sizeClass = "w-11 h-11", theme }) {
     >
       {getInitials(barber?.nombre)}
     </div>
+  );
+}
+
+function CardBackgroundImage({ rankInfo }) {
+  const [src, setSrc] = useState(rankInfo.bgImage);
+
+  useEffect(() => {
+    setSrc(rankInfo.bgImage);
+  }, [rankInfo.bgImage]);
+
+  return (
+    <img
+      src={src}
+      alt={`Tarjeta ${rankInfo.label}`}
+      onError={() => {
+        if (rankInfo.fallbackBgImage && src !== rankInfo.fallbackBgImage) {
+          setSrc(rankInfo.fallbackBgImage);
+        }
+      }}
+      className="absolute inset-0 w-full h-full object-cover"
+    />
   );
 }
 
@@ -485,8 +519,8 @@ export default function App() {
     const prefix = origin === "qr" ? "[QR] " : "";
 
     const currentCycles = client.ciclosCompletados || 0;
-    const prevRank = (client.rango || getRankFromCycles(currentCycles)).toLowerCase();
-    const target = getRewardTarget(prevRank);
+    const prevRank = normalizeRank(client.rango, currentCycles);
+    const target = getRewardTarget(prevRank, currentCycles);
     const currentCuts = client.cuts || 0;
 
     if (client.facialGratisDisponible || currentCuts >= target) {
@@ -506,7 +540,7 @@ export default function App() {
           ? ` ¡Subió de rango a ${RANK_CONFIG[nextRank].label}!`
           : "";
 
-      const msg = `${prefix}Facial gratis canjeado para ${client.nombre} (${client.cardNumber}). Tarjeta reiniciada a 0/${getRewardTarget(nextRank)}.${rankUpMsg}`;
+      const msg = `${prefix}Facial gratis canjeado para ${client.nombre} (${client.cardNumber}). Tarjeta reiniciada a 0/${getRewardTarget(nextRank, nextCycles)}.${rankUpMsg}`;
       setFeedback(msg);
       return msg;
     }
@@ -723,9 +757,8 @@ export default function App() {
 
   const eliteId = (userProfile?.cardNumber || "ELITE-0000-0000").toUpperCase();
   const formattedCardNumber = eliteId.replace(/-/g, "  ");
-  const clientRankKey = (
-    userProfile?.rango || getRankFromCycles(userProfile?.ciclosCompletados || 0)
-  ).toLowerCase();
+  const clientCycles = userProfile?.ciclosCompletados || 0;
+  const clientRankKey = normalizeRank(userProfile?.rango, clientCycles);
   const rankInfo = RANK_CONFIG[clientRankKey] || RANK_CONFIG.normal;
   const rewardTarget = rankInfo.target;
   const clientCuts = userProfile?.cuts || 0;
@@ -902,11 +935,7 @@ export default function App() {
               <div
                 className={`relative overflow-hidden aspect-[1.6/1] w-full rounded-2xl border-2 ${rankInfo.borderCard} shadow-2xl`}
               >
-                <img
-                  src={rankInfo.bgImage}
-                  alt={`Tarjeta ${rankInfo.label}`}
-                  className="absolute inset-0 w-full h-full object-cover"
-                />
+                <CardBackgroundImage rankInfo={rankInfo} />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-black/35" />
 
                 <div className="relative z-10 h-full p-5 flex flex-col justify-between">
@@ -958,7 +987,7 @@ export default function App() {
               <div className="flex items-center justify-between gap-2">
                 <div className="space-y-0.5">
                   <p className={`text-xs font-extrabold ${rankInfo.accentText}`}>
-                    {rankInfo.label} • {userProfile.ciclosCompletados || 0} ciclo(s)
+                    {rankInfo.label} • {clientCycles} ciclo(s)
                   </p>
                   <p className="text-xs text-zinc-300">{rankInfo.benefit}</p>
                 </div>
@@ -1044,9 +1073,8 @@ export default function App() {
                   className="flex-1 bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-white"
                 >
                   {clientsList.map((c) => {
-                    const rankKey = (
-                      c.rango || getRankFromCycles(c.ciclosCompletados || 0)
-                    ).toLowerCase();
+                    const cycles = c.ciclosCompletados || 0;
+                    const rankKey = normalizeRank(c.rango, cycles);
                     const cfg = RANK_CONFIG[rankKey] || RANK_CONFIG.normal;
                     return (
                       <option key={c.uid} value={c.uid}>
