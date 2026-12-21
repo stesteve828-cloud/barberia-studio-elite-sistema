@@ -54,8 +54,8 @@ const RANK_CONFIG = {
     label: "Cliente Normal",
     badge: "NORMAL",
     badgeClass: "bg-zinc-950/75 text-zinc-100 border-zinc-400/50",
-    bgImage: "/TarjetaNormal.png?v=2",
-    fallbackBgImage: "/TarjetaNormal.png",
+    bgImage: "/TarjetaNormal.png?v=3",
+    fallbackBgImages: ["/TarjetaNormal.png?v=2", "/TarjetaNormal.png"],
     borderCard: "border-zinc-400/55",
     accentText: "text-zinc-200",
     footerTextClass: "text-zinc-100",
@@ -66,8 +66,8 @@ const RANK_CONFIG = {
     label: "Cliente Platino",
     badge: "PLATINO",
     badgeClass: "bg-slate-950/75 text-slate-100 border-slate-300/60",
-    bgImage: "/TarjetaPlatino.png?v=2",
-    fallbackBgImage: "/TarjetaPlateada.png?v=2",
+    bgImage: "/TarjetaPlatino.png?v=3",
+    fallbackBgImages: ["/TarjetaPlatino.png?v=2", "/TarjetaPlateada.png?v=3", "/TarjetaPlateada.png"],
     borderCard: "border-slate-300/75",
     accentText: "text-slate-100",
     footerTextClass: "text-white",
@@ -78,27 +78,46 @@ const RANK_CONFIG = {
     label: "Cliente VIP",
     badge: "VIP",
     badgeClass: "bg-zinc-950/80 text-amber-300 border-amber-300/70",
-    bgImage: "/TarjetaDorada.png?v=2",
-    fallbackBgImage: "/TarjetaDorada.png",
+    bgImage: "/TarjetaDorada.png?v=3",
+    fallbackBgImages: ["/TarjetaDorada.png?v=2", "/TarjetaDorada.png"],
     borderCard: "border-amber-300/80",
     accentText: "text-amber-300",
     footerTextClass: "text-amber-50",
     target: 3,
-    benefit: "Rango VIP: atención prioritaria y facial gratis cada 3ra visita"
+    benefit: "Rango VIP: facial gratis cada 3ra visita. Siguiente rango: Diamante"
+  },
+  diamante: {
+    label: "Cliente Diamante",
+    badge: "DIAMANTE",
+    badgeClass: "bg-cyan-950/85 text-cyan-200 border-cyan-300/80",
+    bgImage: "/TarjetaDiamante.png?v=3",
+    fallbackBgImages: ["/TarjetaDiamante.png?v=2", "/TarjetaDiamante.png"],
+    fallbackStyle: {
+      background:
+        "radial-gradient(circle at 20% 15%, rgba(165,243,252,0.45), transparent 45%), radial-gradient(circle at 85% 80%, rgba(192,132,252,0.35), transparent 50%), linear-gradient(135deg, #0f172a 0%, #164e63 48%, #312e81 100%)"
+    },
+    borderCard: "border-cyan-300/85",
+    accentText: "text-cyan-200",
+    footerTextClass: "text-cyan-50",
+    target: 2,
+    benefit: "Nivel máximo Diamante: atención VIP prioritaria y facial gratis cada 2da visita"
   }
 };
 
 function normalizeRank(rank, cycles = 0) {
   const clean = (rank || "").toLowerCase().trim();
+  if (clean === "diamante" || clean === "diamond") return "diamante";
   if (clean === "vip") return "vip";
   if (clean === "platino" || clean === "plata" || clean === "premium") return "platino";
   if (clean === "normal") return "normal";
+  if (cycles >= 3) return "diamante";
   if (cycles >= 2) return "vip";
   if (cycles >= 1) return "platino";
   return "normal";
 }
 
 function getRankFromCycles(cycles = 0) {
+  if (cycles >= 3) return "diamante";
   if (cycles >= 2) return "vip";
   if (cycles >= 1) return "platino";
   return "normal";
@@ -165,19 +184,33 @@ function BarberAvatar({ barber, sizeClass = "w-11 h-11", theme }) {
 }
 
 function CardBackgroundImage({ rankInfo }) {
-  const [src, setSrc] = useState(rankInfo.bgImage);
+  const candidates = [rankInfo.bgImage, ...(rankInfo.fallbackBgImages || [])];
+  const [idx, setIdx] = useState(0);
+  const [exhausted, setExhausted] = useState(false);
 
   useEffect(() => {
-    setSrc(rankInfo.bgImage);
+    setIdx(0);
+    setExhausted(false);
   }, [rankInfo.bgImage]);
+
+  if (exhausted) {
+    return (
+      <div
+        style={rankInfo.fallbackStyle || undefined}
+        className="absolute inset-0 w-full h-full bg-zinc-900"
+      />
+    );
+  }
 
   return (
     <img
-      src={src}
+      src={candidates[idx]}
       alt={`Tarjeta ${rankInfo.label}`}
       onError={() => {
-        if (rankInfo.fallbackBgImage && src !== rankInfo.fallbackBgImage) {
-          setSrc(rankInfo.fallbackBgImage);
+        if (idx + 1 < candidates.length) {
+          setIdx((prev) => prev + 1);
+        } else {
+          setExhausted(true);
         }
       }}
       className="absolute inset-0 w-full h-full object-cover"
