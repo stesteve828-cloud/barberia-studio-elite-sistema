@@ -111,6 +111,57 @@ const RANK_CONFIG = {
   }
 };
 
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOCKOUT_MS = 60_000;
+
+function isValidEmailStrict(value = "") {
+  const clean = value.trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean);
+}
+
+function normalizePhone10(value = "") {
+  return (value || "").replace(/\D/g, "").slice(0, 10);
+}
+
+function validatePasswordStrict(pwd = "", isRegister = false) {
+  if (!pwd || pwd.length < 6) {
+    return "La contraseña debe tener al menos 6 caracteres.";
+  }
+  if (isRegister) {
+    if (pwd.length < 8) {
+      return "Para crear tu tarjeta, usa una contraseña de al menos 8 caracteres.";
+    }
+    if (!/[A-Za-z]/.test(pwd) || !/\d/.test(pwd)) {
+      return "La contraseña debe incluir al menos una letra y un número.";
+    }
+  }
+  return "";
+}
+
+function mapAuthError(err) {
+  const code = err?.code || "";
+  if (
+    code === "auth/invalid-credential" ||
+    code === "auth/wrong-password" ||
+    code === "auth/user-not-found"
+  ) {
+    return "Credenciales incorrectas. Verifica tu dato de acceso y contraseña.";
+  }
+  if (code === "auth/too-many-requests") {
+    return "Demasiados intentos. Espera un momento e intenta de nuevo.";
+  }
+  if (code === "auth/user-disabled") {
+    return "Esta cuenta está deshabilitada. Contacta a la barbería.";
+  }
+  if (code === "auth/email-already-in-use") {
+    return "Ese teléfono o correo ya tiene una tarjeta registrada.";
+  }
+  if (code === "auth/weak-password") {
+    return "Contraseña muy débil. Usa al menos 8 caracteres con letras y números.";
+  }
+  return "No se pudo completar el acceso. Revisa tus datos.";
+}
+
 function normalizeRank(rank, cycles = 0) {
   const clean = (rank || "").toLowerCase().trim();
   if (clean === "diamante" || clean === "diamond") return "diamante";
@@ -255,6 +306,8 @@ export default function App() {
   const [authError, setAuthError] = useState("");
   const [resetNotice, setResetNotice] = useState("");
   const [sendingReset, setSendingReset] = useState(false);
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [lockUntil, setLockUntil] = useState(0);
 
   const [clientsList, setClientsList] = useState([]);
   const [selectedClientId, setSelectedClientId] = useState("");
@@ -309,10 +362,18 @@ export default function App() {
         const userDocRef = doc(db, "usuarios", firebaseUser.uid);
         unsubUserDoc = onSnapshot(
           userDocRef,
-          (snap) => {
+          async (snap) => {
             if (!active) return;
             if (snap.exists()) {
               const rawData = snap.data();
+              if (rawData.activo === false || rawData.bloqueado === true) {
+                await signOut(auth);
+                if (!active) return;
+                setUserProfile(null);
+                setAuthError("Tu cuenta está suspendida. Contacta a la barbería.");
+                setAuthLoading(false);
+                return;
+              }
               const rolNormalizado = (rawData.rol || rawData.Rol || "").toLowerCase();
               setUserProfile({
                 uid: firebaseUser.uid,
@@ -322,17 +383,10 @@ export default function App() {
                   : "cliente"
               });
             } else {
-              setUserProfile({
-                uid: firebaseUser.uid,
-                rol: "cliente",
-                nombre: "Cliente Élite",
-                telefono: "",
-                cardNumber: generateCardNumber(firebaseUser.uid),
-                cuts: 0,
-                ciclosCompletados: 0,
-                rango: "normal",
-                facialGratisDisponible: false
-              });
+              await signOut(auth);
+              if (!active) return;
+              setUserProfile(null);
+              setAuthError("Tu perfil no está registrado en Firestore. Contacta a la barbería.");
             }
             setAuthLoading(false);
           },
@@ -485,40 +539,85 @@ export default function App() {
     e.preventDefault();
     setAuthError("");
     setResetNotice("");
+
+    const now = Date.now();
+    if (lockUntil > now) {
+      const secs = Math.ceil((lockUntil - now) / 1000);
+      setAuthError(`Acceso bloqueado temporalmente por intentos fallidos. Espera ${secs}s.`);
+      return;
+    }
+
+    const isRegister = !staffLoginMode && authMode === "register";
+    const pwdError = validatePasswordStrict(password, isRegister);
+    if (pwdError) {
+      setAuthError(pwdError);
+      return;
+    }
+
     try {
-      if (!staffLoginMode && authMode === "register") {
-        const email = phoneToAuthEmail(phoneOrEmail);
-        const cred = await createUserWithEmailAndPassword(auth, email, password);
-        const newProfile = {
-          rol: "cliente",
-          nombre: name.trim() || "Cliente Élite",
-          telefono: phoneOrEmail.replace(/\D/g, ""),
-          cardNumber: generateCardNumber(phoneOrEmail),
-          cuts: 0,
-          ciclosCompletados: 0,
-          rango: "normal",
-          facialGratisDisponible: false,
-          ultimoCorte: null
-        };
-        await setDoc(doc(db, "usuarios", cred.user.uid), newProfile);
+      if (staffLoginMode) {
+        const cleanEmail = phoneOrEmail.trim().toLowerCase();
+        if (!isValidEmailStrict(cleanEmail)) {
+          setAuthError("Ingresa un correo válido para Barbero / Superadmin.");
+          return;
+        }
+        await signInWithEmailAndPassword(auth, cleanEmail, password);
       } else {
-        const email = staffLoginMode
-          ? phoneOrEmail.trim()
-          : phoneToAuthEmail(phoneOrEmail);
-        await signInWithEmailAndPassword(auth, email, password);
+        const phone10 = normalizePhone10(phoneOrEmail);
+        if (phone10.length !== 10) {
+          setAuthError("Ingresa un número de teléfono válido de 10 dígitos.");
+          return;
+        }
+        const email = phoneToAuthEmail(phone10);
+
+        if (isRegister) {
+          const cleanName = name.trim();
+          if (cleanName.length < 2) {
+            setAuthError("Escribe tu nombre completo para crear tu tarjeta.");
+            return;
+          }
+          const cred = await createUserWithEmailAndPassword(auth, email, password);
+          const newProfile = {
+            rol: "cliente",
+            activo: true,
+            nombre: cleanName,
+            telefono: phone10,
+            cardNumber: generateCardNumber(phone10),
+            cuts: 0,
+            ciclosCompletados: 0,
+            rango: "normal",
+            facialGratisDisponible: false,
+            ultimoCorte: null
+          };
+          await setDoc(doc(db, "usuarios", cred.user.uid), newProfile);
+        } else {
+          await signInWithEmailAndPassword(auth, email, password);
+        }
       }
+
+      setFailedAttempts(0);
+      setLockUntil(0);
+      setPassword("");
     } catch (err) {
       console.error("Error en auth:", err);
-      setAuthError(err.message || "Revisa tus datos de acceso o contraseña.");
+      const nextAttempts = failedAttempts + 1;
+      setFailedAttempts(nextAttempts);
+      if (nextAttempts >= MAX_LOGIN_ATTEMPTS) {
+        setLockUntil(Date.now() + LOCKOUT_MS);
+        setFailedAttempts(0);
+        setAuthError("Demasiados intentos fallidos. Espera 60 segundos para volver a intentar.");
+        return;
+      }
+      setAuthError(mapAuthError(err));
     }
   }
 
   async function handlePasswordReset() {
     setAuthError("");
     setResetNotice("");
-    const target = phoneOrEmail.trim();
+    const target = phoneOrEmail.trim().toLowerCase();
 
-    if (!staffLoginMode || !target.includes("@")) {
+    if (!staffLoginMode || !isValidEmailStrict(target)) {
       setAuthError(
         "La recuperación automática por correo aplica para cuentas con correo asignado (Barbero / Superadmin). Si eres cliente con teléfono y olvidaste tu clave, contacta a la barbería por WhatsApp."
       );
@@ -533,7 +632,7 @@ export default function App() {
       );
     } catch (err) {
       console.error("Error enviando recuperación:", err);
-      setAuthError(err.message || "No se pudo enviar el correo de recuperación.");
+      setAuthError(mapAuthError(err));
     } finally {
       setSendingReset(false);
     }
