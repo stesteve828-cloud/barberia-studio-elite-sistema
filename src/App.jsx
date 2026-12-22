@@ -78,8 +78,8 @@ const RANK_CONFIG = {
     borderCard: "border-slate-300/75",
     accentText: "text-slate-100",
     footerTextClass: "text-white",
-    target: 3,
-    benefit: "Rango Platino: facial gratis cada 3ra visita. Siguiente rango: VIP"
+    target: 6,
+    benefit: "Rango Platino: facial gratis en el 6to corte. Siguiente rango: VIP"
   },
   vip: {
     label: "Cliente VIP",
@@ -90,8 +90,8 @@ const RANK_CONFIG = {
     borderCard: "border-amber-300/80",
     accentText: "text-amber-300",
     footerTextClass: "text-amber-50",
-    target: 3,
-    benefit: "Rango VIP: facial gratis cada 3ra visita. Siguiente rango: Diamante"
+    target: 6,
+    benefit: "Rango VIP: facial gratis en el 6to corte. Siguiente rango: Diamante"
   },
   diamante: {
     label: "Cliente Diamante",
@@ -106,8 +106,8 @@ const RANK_CONFIG = {
     borderCard: "border-cyan-300/85",
     accentText: "text-cyan-200",
     footerTextClass: "text-cyan-50",
-    target: 2,
-    benefit: "Nivel máximo Diamante: atención VIP prioritaria y facial gratis cada 2da visita"
+    target: 6,
+    benefit: "Nivel máximo Diamante: atención VIP prioritaria y facial gratis en el 6to corte"
   }
 };
 
@@ -346,6 +346,8 @@ export default function App() {
   const clientsRef = useRef([]);
   const stampFnRef = useRef(null);
   const registeringUidRef = useRef("");
+  const stampLockRef = useRef(new Set());
+  const stampedTodayRef = useRef({ dayKey: getLocalDayKey(), uids: new Set() });
 
   const [bookingOpen, setBookingOpen] = useState(false);
   const [bookBarber, setBookBarber] = useState("");
@@ -354,6 +356,23 @@ export default function App() {
 
   const currentRole = (userProfile?.rol || "").toLowerCase();
   const canAccess = (roles) => Boolean(userProfile) && roles.includes(currentRole);
+
+  function markClientStampedTodayLocally(uid) {
+    const today = getLocalDayKey();
+    if (stampedTodayRef.current.dayKey !== today) {
+      stampedTodayRef.current = { dayKey: today, uids: new Set() };
+    }
+    stampedTodayRef.current.uids.add(uid);
+  }
+
+  function isBlockedTodayLocally(uid) {
+    const today = getLocalDayKey();
+    if (stampedTodayRef.current.dayKey !== today) {
+      stampedTodayRef.current = { dayKey: today, uids: new Set() };
+      return false;
+    }
+    return stampedTodayRef.current.uids.has(uid);
+  }
 
   function clearClientFormCache() {
     setName("");
@@ -716,57 +735,67 @@ export default function App() {
     setSelectedClientId(client.uid);
 
     const prefix = origin === "qr" ? "[QR] " : "";
-    if (hasStampedToday(client)) {
+    if (stampLockRef.current.has(client.uid)) {
+      return;
+    }
+    if (hasStampedToday(client) || isBlockedTodayLocally(client.uid)) {
       const msg = `${prefix}${client.nombre} (${client.cardNumber}) ya recibió su sello de hoy. Solo se permite 1 escaneo/sello por día.`;
       setFeedback(msg);
       return msg;
     }
 
-    const clientRef = doc(db, "usuarios", client.uid);
-    const nowIso = new Date().toISOString();
+    stampLockRef.current.add(client.uid);
+    try {
+      const clientRef = doc(db, "usuarios", client.uid);
+      const nowIso = new Date().toISOString();
 
-    const currentCycles = client.ciclosCompletados || 0;
-    const prevRank = normalizeRank(client.rango, currentCycles);
-    const target = getRewardTarget(prevRank, currentCycles);
-    const currentCuts = client.cuts || 0;
+      const currentCycles = client.ciclosCompletados || 0;
+      const prevRank = normalizeRank(client.rango, currentCycles);
+      const target = getRewardTarget(prevRank, currentCycles);
+      const currentCuts = client.cuts || 0;
 
-    if (client.facialGratisDisponible || currentCuts >= target) {
-      const nextCycles = currentCycles + 1;
-      const nextRank = getNextRankOnCycleComplete(prevRank, nextCycles);
+      if (client.facialGratisDisponible || currentCuts >= target) {
+        const nextCycles = currentCycles + 1;
+        const nextRank = getNextRankOnCycleComplete(prevRank, nextCycles);
+
+        await updateDoc(clientRef, {
+          cuts: 0,
+          ciclosCompletados: nextCycles,
+          rango: nextRank,
+          facialGratisDisponible: false,
+          ultimoCorte: nowIso
+        });
+        markClientStampedTodayLocally(client.uid);
+
+        const rankUpMsg =
+          nextRank !== prevRank
+            ? ` ¡Subió de rango a ${RANK_CONFIG[nextRank].label}!`
+            : "";
+
+        const msg = `${prefix}Facial gratis canjeado para ${client.nombre} (${client.cardNumber}). Tarjeta reiniciada a 0/${getRewardTarget(nextRank, nextCycles)}.${rankUpMsg}`;
+        setFeedback(msg);
+        return msg;
+      }
+
+      const nextCuts = currentCuts + 1;
+      const unlockedReward = nextCuts >= target;
 
       await updateDoc(clientRef, {
-        cuts: 0,
-        ciclosCompletados: nextCycles,
-        rango: nextRank,
-        facialGratisDisponible: false,
+        cuts: nextCuts,
+        facialGratisDisponible: unlockedReward,
         ultimoCorte: nowIso
       });
+      markClientStampedTodayLocally(client.uid);
+      await addBarberEarnings(1, 150);
 
-      const rankUpMsg =
-        nextRank !== prevRank
-          ? ` ¡Subió de rango a ${RANK_CONFIG[nextRank].label}!`
-          : "";
-
-      const msg = `${prefix}Facial gratis canjeado para ${client.nombre} (${client.cardNumber}). Tarjeta reiniciada a 0/${getRewardTarget(nextRank, nextCycles)}.${rankUpMsg}`;
+      const msg = unlockedReward
+        ? `${prefix}¡${target}/${target} cortes! ${client.nombre} desbloqueó un facial gratis.`
+        : `${prefix}+1 sello agregado a ${client.nombre} (${nextCuts}/${target}).`;
       setFeedback(msg);
       return msg;
+    } finally {
+      stampLockRef.current.delete(client.uid);
     }
-
-    const nextCuts = currentCuts + 1;
-    const unlockedReward = nextCuts >= target;
-
-    await updateDoc(clientRef, {
-      cuts: nextCuts,
-      facialGratisDisponible: unlockedReward,
-      ultimoCorte: nowIso
-    });
-    await addBarberEarnings(1, 150);
-
-    const msg = unlockedReward
-      ? `${prefix}¡${target}/${target} cortes! ${client.nombre} desbloqueó un facial gratis.`
-      : `${prefix}+1 sello agregado a ${client.nombre} (${nextCuts}/${target}).`;
-    setFeedback(msg);
-    return msg;
   }
 
   stampFnRef.current = stampSpecificClient;
@@ -799,7 +828,7 @@ export default function App() {
       return;
     }
 
-    if (hasStampedToday(foundClient)) {
+    if (hasStampedToday(foundClient) || isBlockedTodayLocally(foundClient.uid)) {
       const msg = `[QR] ${foundClient.nombre} ya tiene sello hoy (1 por día).`;
       setScannerStatus(msg);
       setFeedback(msg);
