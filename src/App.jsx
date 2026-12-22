@@ -114,6 +114,20 @@ const RANK_CONFIG = {
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOCKOUT_MS = 60_000;
 
+function getLocalDayKey(input = new Date()) {
+  const d = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(d.getTime())) return "";
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function hasStampedToday(client) {
+  if (!client?.ultimoCorte) return false;
+  return getLocalDayKey(client.ultimoCorte) === getLocalDayKey(new Date());
+}
+
 function isValidEmailStrict(value = "") {
   const clean = value.trim().toLowerCase();
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean);
@@ -673,6 +687,8 @@ export default function App() {
     await stopQrScanner();
     setScannerOpen(false);
     setBookingOpen(false);
+    setFeedback("");
+    setAuthError("");
     clearClientFormCache();
     await signOut(auth);
     setUserProfile(null);
@@ -699,9 +715,15 @@ export default function App() {
     if (!canAccess(["barbero", "superadmin"]) || !client) return;
     setSelectedClientId(client.uid);
 
+    const prefix = origin === "qr" ? "[QR] " : "";
+    if (hasStampedToday(client)) {
+      const msg = `${prefix}${client.nombre} (${client.cardNumber}) ya recibió su sello de hoy. Solo se permite 1 escaneo/sello por día.`;
+      setFeedback(msg);
+      return msg;
+    }
+
     const clientRef = doc(db, "usuarios", client.uid);
     const nowIso = new Date().toISOString();
-    const prefix = origin === "qr" ? "[QR] " : "";
 
     const currentCycles = client.ciclosCompletados || 0;
     const prevRank = normalizeRank(client.rango, currentCycles);
@@ -774,6 +796,13 @@ export default function App() {
 
     if (!foundClient) {
       setScannerStatus(`QR no reconocido: "${cleanCode}".`);
+      return;
+    }
+
+    if (hasStampedToday(foundClient)) {
+      const msg = `[QR] ${foundClient.nombre} ya tiene sello hoy (1 por día).`;
+      setScannerStatus(msg);
+      setFeedback(msg);
       return;
     }
 
