@@ -331,6 +331,7 @@ export default function App() {
   const lastScanRef = useRef({ code: "", time: 0 });
   const clientsRef = useRef([]);
   const stampFnRef = useRef(null);
+  const registeringUidRef = useRef("");
 
   const [bookingOpen, setBookingOpen] = useState(false);
   const [bookBarber, setBookBarber] = useState("");
@@ -395,13 +396,17 @@ export default function App() {
                   ? rolNormalizado
                   : "cliente"
               });
+              setAuthLoading(false);
             } else {
+              if (registeringUidRef.current === firebaseUser.uid) {
+                return;
+              }
               await signOut(auth);
               if (!active) return;
               setUserProfile(null);
               setAuthError("Tu perfil no está registrado en Firestore. Contacta a la barbería.");
+              setAuthLoading(false);
             }
-            setAuthLoading(false);
           },
           (err) => {
             console.error("Error escuchando perfil:", err);
@@ -595,20 +600,25 @@ export default function App() {
             return;
           }
           const cred = await createUserWithEmailAndPassword(auth, email, password);
-          const newProfile = {
-            rol: "cliente",
-            activo: true,
-            nombre: cleanName,
-            telefono: phone10,
-            cardNumber: generateCardNumber(phone10),
-            cuts: 0,
-            ciclosCompletados: 0,
-            rango: "normal",
-            facialGratisDisponible: false,
-            ultimoCorte: null
-          };
-          await setDoc(doc(db, "usuarios", cred.user.uid), newProfile);
-          clearClientFormCache();
+          registeringUidRef.current = cred.user.uid;
+          try {
+            const newProfile = {
+              rol: "cliente",
+              activo: true,
+              nombre: cleanName,
+              telefono: phone10,
+              cardNumber: generateCardNumber(phone10),
+              cuts: 0,
+              ciclosCompletados: 0,
+              rango: "normal",
+              facialGratisDisponible: false,
+              ultimoCorte: null
+            };
+            await setDoc(doc(db, "usuarios", cred.user.uid), newProfile);
+            clearClientFormCache();
+          } finally {
+            registeringUidRef.current = "";
+          }
         } else {
           await signInWithEmailAndPassword(auth, email, password);
           clearClientFormCache();
