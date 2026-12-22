@@ -127,6 +127,9 @@ function validatePasswordStrict(pwd = "", isRegister = false) {
   if (!pwd || pwd.length < 6) {
     return "La contraseña debe tener al menos 6 caracteres.";
   }
+  if (/^\d+$/.test(pwd)) {
+    return "La contraseña no puede contener solo números. Incluye letras.";
+  }
   if (isRegister) {
     if (pwd.length < 8) {
       return "Para crear tu tarjeta, usa una contraseña de al menos 8 caracteres.";
@@ -303,6 +306,8 @@ export default function App() {
   const [name, setName] = useState("");
   const [phoneOrEmail, setPhoneOrEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [formNonce, setFormNonce] = useState(0);
   const [authError, setAuthError] = useState("");
   const [resetNotice, setResetNotice] = useState("");
   const [sendingReset, setSendingReset] = useState(false);
@@ -334,6 +339,14 @@ export default function App() {
 
   const currentRole = (userProfile?.rol || "").toLowerCase();
   const canAccess = (roles) => Boolean(userProfile) && roles.includes(currentRole);
+
+  function clearClientFormCache() {
+    setName("");
+    setPhoneOrEmail("");
+    setPassword("");
+    setConfirmPassword("");
+    setFormNonce((prev) => prev + 1);
+  }
 
   useEffect(() => {
     clientsRef.current = clientsList;
@@ -554,6 +567,11 @@ export default function App() {
       return;
     }
 
+    if (isRegister && password !== confirmPassword) {
+      setAuthError("Las contraseñas no coinciden. Vuelve a escribirla para confirmar.");
+      return;
+    }
+
     try {
       if (staffLoginMode) {
         const cleanEmail = phoneOrEmail.trim().toLowerCase();
@@ -590,14 +608,17 @@ export default function App() {
             ultimoCorte: null
           };
           await setDoc(doc(db, "usuarios", cred.user.uid), newProfile);
+          clearClientFormCache();
         } else {
           await signInWithEmailAndPassword(auth, email, password);
+          clearClientFormCache();
         }
       }
 
       setFailedAttempts(0);
       setLockUntil(0);
       setPassword("");
+      setConfirmPassword("");
     } catch (err) {
       console.error("Error en auth:", err);
       const nextAttempts = failedAttempts + 1;
@@ -642,6 +663,7 @@ export default function App() {
     await stopQrScanner();
     setScannerOpen(false);
     setBookingOpen(false);
+    clearClientFormCache();
     await signOut(auth);
     setUserProfile(null);
     setBarbersList([]);
@@ -997,13 +1019,20 @@ export default function App() {
               </p>
             )}
 
-            <form onSubmit={handleAuthSubmit} className="space-y-3">
+            <form
+              key={`${staffLoginMode ? "staff" : "client"}-${authMode}-${formNonce}`}
+              onSubmit={handleAuthSubmit}
+              autoComplete="off"
+              className="space-y-3"
+            >
               {!staffLoginMode && authMode === "register" && (
                 <input
                   type="text"
+                  name={`elite_name_${formNonce}`}
                   placeholder="Tu nombre completo"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
+                  autoComplete="off"
                   required
                   className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm text-white"
                 />
@@ -1011,21 +1040,42 @@ export default function App() {
 
               <input
                 type={staffLoginMode ? "email" : "tel"}
+                name={`elite_id_${formNonce}`}
                 placeholder={staffLoginMode ? "Correo asignado" : "Número de teléfono (10 dígitos)"}
                 value={phoneOrEmail}
                 onChange={(e) => setPhoneOrEmail(e.target.value)}
+                autoComplete={staffLoginMode ? "email" : "off"}
                 required
                 className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm text-white"
               />
 
               <input
                 type="password"
-                placeholder="Contraseña"
+                name={`elite_pwd_${formNonce}`}
+                placeholder={
+                  !staffLoginMode && authMode === "register"
+                    ? "Contraseña (mín. 8 caracteres, letras y números)"
+                    : "Contraseña"
+                }
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                autoComplete={!staffLoginMode ? "new-password" : "current-password"}
                 required
                 className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm text-white"
               />
+
+              {!staffLoginMode && authMode === "register" && (
+                <input
+                  type="password"
+                  name={`elite_pwd_confirm_${formNonce}`}
+                  placeholder="Vuelve a escribir tu contraseña"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  autoComplete="new-password"
+                  required
+                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm text-white"
+                />
+              )}
 
               {(staffLoginMode || authMode === "login") && (
                 <div className="flex justify-end">
@@ -1059,6 +1109,7 @@ export default function App() {
                   onClick={() => {
                     setAuthError("");
                     setResetNotice("");
+                    clearClientFormCache();
                     setAuthMode(authMode === "login" ? "register" : "login");
                   }}
                   className="underline hover:text-white"
@@ -1074,6 +1125,7 @@ export default function App() {
                 onClick={() => {
                   setAuthError("");
                   setResetNotice("");
+                  clearClientFormCache();
                   setStaffLoginMode(!staffLoginMode);
                 }}
                 className="underline hover:text-white"
