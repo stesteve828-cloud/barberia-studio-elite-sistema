@@ -12,6 +12,7 @@ import {
   doc,
   setDoc,
   updateDoc,
+  deleteDoc,
   collection,
   onSnapshot,
   increment,
@@ -111,6 +112,13 @@ const RANK_CONFIG = {
   }
 };
 
+const SEASON_COLORS = {
+  Invierno: "#38bdf8",
+  Primavera: "#34d399",
+  Verano: "#fbbf24",
+  Otoño: "#fb923c"
+};
+
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOCKOUT_MS = 60_000;
 
@@ -121,6 +129,48 @@ function getLocalDayKey(input = new Date()) {
   const month = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+function getSeasonFromDate(input) {
+  const d = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(d.getTime())) return "Invierno";
+  const m = d.getMonth() + 1;
+  const day = d.getDate();
+  if ((m === 12 && day >= 21) || m === 1 || m === 2 || (m === 3 && day < 20)) {
+    return "Invierno";
+  }
+  if ((m === 3 && day >= 20) || m === 4 || m === 5 || (m === 6 && day < 21)) {
+    return "Primavera";
+  }
+  if ((m === 6 && day >= 21) || m === 7 || m === 8 || (m === 9 && day < 22)) {
+    return "Verano";
+  }
+  return "Otoño";
+}
+
+function matchesPeriod(isoString, period, now = new Date()) {
+  if (period === "all") return true;
+  if (!isoString) return false;
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return false;
+
+  if (period === "dia") {
+    return getLocalDayKey(d) === getLocalDayKey(now);
+  }
+  if (period === "semana") {
+    const startOfWeek = new Date(now);
+    const dayOffset = (startOfWeek.getDay() + 6) % 7; // Lunes = 0
+    startOfWeek.setDate(startOfWeek.getDate() - dayOffset);
+    startOfWeek.setHours(0, 0, 0, 0);
+    return d >= startOfWeek && d <= now;
+  }
+  if (period === "mes") {
+    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+  }
+  if (period === "anio") {
+    return d.getFullYear() === now.getFullYear();
+  }
+  return true;
 }
 
 function hasStampedToday(client) {
@@ -307,6 +357,163 @@ function CardBackgroundImage({ rankInfo }) {
   );
 }
 
+function SeasonalCutsChart({ records }) {
+  const byDayMap = new Map();
+  const seasonTotals = {
+    Invierno: 0,
+    Primavera: 0,
+    Verano: 0,
+    Otoño: 0
+  };
+
+  records.forEach((rec) => {
+    const d = rec.fechaIso ? new Date(rec.fechaIso) : null;
+    const validDate = d && !Number.isNaN(d.getTime());
+    const dayKey = validDate ? getLocalDayKey(d) : "Sin fecha";
+    const season = validDate ? getSeasonFromDate(d) : "Invierno";
+    const cuts = Number(rec.totalCortesHoy || 0);
+
+    seasonTotals[season] = (seasonTotals[season] || 0) + cuts;
+
+    const existing = byDayMap.get(dayKey) || {
+      dayKey,
+      label: validDate
+        ? d.toLocaleDateString("es-MX", { day: "2-digit", month: "short" })
+        : dayKey,
+      season,
+      cuts: 0
+    };
+    existing.cuts += cuts;
+    byDayMap.set(dayKey, existing);
+  });
+
+  const topDays = Array.from(byDayMap.values())
+    .sort((a, b) => b.cuts - a.cuts)
+    .slice(0, 7);
+
+  const maxCuts = Math.max(1, ...topDays.map((x) => x.cuts));
+  const bestDay = topDays[0];
+  const bestSeason = Object.entries(seasonTotals).sort((a, b) => b[1] - a[1])[0];
+
+  const chartW = 520;
+  const chartH = 180;
+  const padX = 28;
+  const padTop = 22;
+  const padBottom = 34;
+  const usableH = chartH - padTop - padBottom;
+  const barSlot = topDays.length > 0 ? (chartW - padX * 2) / topDays.length : 60;
+  const barW = Math.min(48, Math.max(18, barSlot * 0.62));
+
+  return (
+    <div className="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-xs font-extrabold text-amber-400 uppercase tracking-wide">
+            Días con más cortes por temporada
+          </p>
+          <p className="text-[11px] text-zinc-400">
+            {bestDay
+              ? `Día pico: ${bestDay.label} (${bestDay.cuts} cortes • ${bestDay.season}) • Temporada líder: ${bestSeason[0]}`
+              : "Sin registros en este periodo para graficar."}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2 text-[10px]">
+          {Object.entries(SEASON_COLORS).map(([season, color]) => (
+            <span key={season} className="flex items-center gap-1 text-zinc-300">
+              <span
+                className="inline-block w-2.5 h-2.5 rounded-sm"
+                style={{ backgroundColor: color }}
+              />
+              {season} ({seasonTotals[season] || 0})
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {topDays.length === 0 ? (
+        <div className="h-36 flex items-center justify-center text-xs text-zinc-500">
+          No hay datos de cortes para mostrar en la gráfica.
+        </div>
+      ) : (
+        <div className="w-full overflow-x-auto">
+          <svg
+            viewBox={`0 0 ${chartW} ${chartH}`}
+            className="w-full min-w-[340px] h-44"
+            role="img"
+            aria-label="Gráfica de días con más cortes por temporada"
+          >
+            {[0, 0.5, 1].map((ratio) => {
+              const y = padTop + usableH * (1 - ratio);
+              return (
+                <line
+                  key={ratio}
+                  x1={padX}
+                  y1={y}
+                  x2={chartW - padX}
+                  y2={y}
+                  stroke="#27272a"
+                  strokeDasharray="3 3"
+                  strokeWidth="1"
+                />
+              );
+            })}
+
+            {topDays.map((item, i) => {
+              const barH = Math.max(4, (item.cuts / maxCuts) * usableH);
+              const x = padX + i * barSlot + (barSlot - barW) / 2;
+              const y = padTop + usableH - barH;
+              const fill = SEASON_COLORS[item.season] || "#f59e0b";
+
+              return (
+                <g key={item.dayKey}>
+                  <rect
+                    x={x}
+                    y={y}
+                    width={barW}
+                    height={barH}
+                    rx="6"
+                    fill={fill}
+                  />
+                  <text
+                    x={x + barW / 2}
+                    y={y - 6}
+                    textAnchor="middle"
+                    fill="#f4f4f5"
+                    fontSize="11"
+                    fontWeight="700"
+                  >
+                    {item.cuts}
+                  </text>
+                  <text
+                    x={x + barW / 2}
+                    y={chartH - 14}
+                    textAnchor="middle"
+                    fill="#a1a1aa"
+                    fontSize="10"
+                  >
+                    {item.label}
+                  </text>
+                  <text
+                    x={x + barW / 2}
+                    y={chartH - 2}
+                    textAnchor="middle"
+                    fill={fill}
+                    fontSize="8.5"
+                    fontWeight="600"
+                  >
+                    {item.season.slice(0, 3)}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const [themeKey, setThemeKey] = useState("dorado");
   const theme = THEMES[themeKey] || THEMES.dorado;
@@ -335,6 +542,8 @@ export default function App() {
   const [inventoryList, setInventoryList] = useState([]);
   const [restockAmounts, setRestockAmounts] = useState({});
   const [cashHistory, setCashHistory] = useState([]);
+  const [historyPeriod, setHistoryPeriod] = useState("mes"); // dia | semana | mes | anio | all
+  const [deletingCashId, setDeletingCashId] = useState("");
   const [showHistory, setShowHistory] = useState(true);
   const [closingDay, setClosingDay] = useState(false);
   const [feedback, setFeedback] = useState("");
@@ -928,6 +1137,26 @@ export default function App() {
     );
   }
 
+  async function handleDeleteCashRecord(record) {
+    if (!canAccess(["superadmin"]) || !record?.id || deletingCashId) return;
+    const confirmed = window.confirm(
+      `¿Eliminar el corte de caja del ${formatCloseDate(record.fechaIso)} ($${record.gananciaBarberiaDia || 0})? Esta acción quitará el registro.`
+    );
+    if (!confirmed) return;
+
+    try {
+      setDeletingCashId(record.id);
+      setFeedback("");
+      await deleteDoc(doc(db, "cortes_caja", record.id));
+      setFeedback("Registro de corte de caja eliminado.");
+    } catch (err) {
+      console.error("Error eliminando corte de caja:", err);
+      setFeedback(`No se pudo eliminar el registro: ${err.message}`);
+    } finally {
+      setDeletingCashId("");
+    }
+  }
+
   async function handleDailyCashClose(summary) {
     if (!canAccess(["superadmin"]) || barbersList.length === 0 || closingDay) return;
 
@@ -945,6 +1174,7 @@ export default function App() {
       const historyRef = doc(collection(db, "cortes_caja"));
       batch.set(historyRef, {
         fechaIso: nowIso,
+        temporada: getSeasonFromDate(nowIso),
         cerradoPor: userProfile.nombre || userProfile.correo || "Superadmin",
         totalCortesHoy: summary.totalCortesHoy,
         totalGeneralDia: summary.totalGeneralDia,
@@ -1006,6 +1236,21 @@ export default function App() {
   const rewardTarget = rankInfo.target;
   const clientCuts = userProfile?.cuts || 0;
   const hasFreeFacial = Boolean(userProfile?.facialGratisDisponible) || clientCuts >= rewardTarget;
+
+  const nowDate = new Date();
+  const filteredCashHistory = cashHistory.filter((item) =>
+    matchesPeriod(item.fechaIso, historyPeriod, nowDate)
+  );
+  const periodTotals = filteredCashHistory.reduce(
+    (acc, item) => {
+      acc.cortes += Number(item.totalCortesHoy || 0);
+      acc.caja += Number(item.totalGeneralDia || 0);
+      acc.comisiones += Number(item.totalComisiones || 0);
+      acc.barberia += Number(item.gananciaBarberiaDia || 0);
+      return acc;
+    },
+    { cortes: 0, caja: 0, comisiones: 0, barberia: 0 }
+  );
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 pb-14">
@@ -1564,59 +1809,112 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
+                  <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <h2 className="font-bold text-sm text-white">
-                        Historial de Cortes de Caja ({cashHistory.length})
+                        Historial de Cortes de Caja ({filteredCashHistory.length})
                       </h2>
-                      <button
-                        type="button"
-                        onClick={() => setShowHistory(!showHistory)}
-                        className="text-xs text-zinc-400 hover:text-white underline"
-                      >
-                        {showHistory ? "Ocultar" : "Mostrar"}
-                      </button>
+
+                      <div className="flex items-center gap-2">
+                        <select
+                          aria-label="Ver cortes de caja por periodo"
+                          value={historyPeriod}
+                          onChange={(e) => setHistoryPeriod(e.target.value)}
+                          className="bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1 text-xs text-zinc-200"
+                        >
+                          <option value="dia">Día</option>
+                          <option value="semana">Semana</option>
+                          <option value="mes">Mes</option>
+                          <option value="anio">Año</option>
+                          <option value="all">Todo</option>
+                        </select>
+
+                        <button
+                          type="button"
+                          onClick={() => setShowHistory(!showHistory)}
+                          className="text-xs text-zinc-400 hover:text-white underline"
+                        >
+                          {showHistory ? "Ocultar" : "Mostrar"}
+                        </button>
+                      </div>
                     </div>
 
+                    <div className="grid grid-cols-3 gap-2 bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-xs">
+                      <div>
+                        <p className="text-[10px] text-zinc-400">Cortes</p>
+                        <p className="font-bold text-white">{periodTotals.cortes}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-zinc-400">Comisiones</p>
+                        <p className={`font-bold ${theme.accentText}`}>${periodTotals.comisiones}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-zinc-400">Barbería</p>
+                        <p className="font-bold text-emerald-400">${periodTotals.barberia}</p>
+                      </div>
+                    </div>
+
+                    <SeasonalCutsChart records={filteredCashHistory} />
+
                     {showHistory && (
-                      cashHistory.length === 0 ? (
+                      filteredCashHistory.length === 0 ? (
                         <p className="text-xs text-zinc-400">
-                          Aún no hay cortes de caja guardados. Cuando cierres el día aparecerá aquí.
+                          No hay cortes de caja en este periodo.
                         </p>
                       ) : (
                         <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
-                          {cashHistory.map((item) => (
-                            <div
-                              key={item.id}
-                              className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 text-xs space-y-2"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-bold text-white">
-                                  {formatCloseDate(item.fechaIso)}
-                                </span>
-                                <span className="font-extrabold text-emerald-400">
-                                  Barbería: ${item.gananciaBarberiaDia || 0}
-                                </span>
-                              </div>
-
-                              <p className="text-[11px] text-zinc-400">
-                                Cortes: {item.totalCortesHoy || 0} • Caja bruta: ${item.totalGeneralDia || 0} • Comisiones: ${item.totalComisiones || 0}
-                              </p>
-
-                              {Array.isArray(item.detalleBarberos) && item.detalleBarberos.length > 0 && (
-                                <div className="pt-1.5 border-t border-zinc-800/80 flex flex-wrap gap-1.5">
-                                  {item.detalleBarberos.map((db, idx) => (
-                                    <span
-                                      key={db.id || idx}
-                                      className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-[10px] text-zinc-300"
-                                    >
-                                      {db.nombre}: {db.cortesHoy || 0} cortes (${db.comisionBarbero || 0} com.)
+                          {filteredCashHistory.map((item) => {
+                            const season =
+                              item.temporada || (item.fechaIso ? getSeasonFromDate(item.fechaIso) : "Invierno");
+                            return (
+                              <div
+                                key={item.id}
+                                className="bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 text-xs space-y-2"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <span className="font-bold text-white">
+                                      {formatCloseDate(item.fechaIso)}
                                     </span>
-                                  ))}
+                                    <span className="ml-2 text-[10px] px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-300">
+                                      {season}
+                                    </span>
+                                  </div>
+
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <span className="font-extrabold text-emerald-400">
+                                      ${item.gananciaBarberiaDia || 0}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={deletingCashId === item.id}
+                                      onClick={() => handleDeleteCashRecord(item)}
+                                      className="px-2 py-1 rounded-md bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-red-300 font-semibold disabled:opacity-50"
+                                    >
+                                      {deletingCashId === item.id ? "Eliminando..." : "Eliminar"}
+                                    </button>
+                                  </div>
                                 </div>
-                              )}
-                            </div>
-                          ))}
+
+                                <p className="text-[11px] text-zinc-400">
+                                  Cortes: {item.totalCortesHoy || 0} • Caja bruta: ${item.totalGeneralDia || 0} • Comisiones: ${item.totalComisiones || 0}
+                                </p>
+
+                                {Array.isArray(item.detalleBarberos) && item.detalleBarberos.length > 0 && (
+                                  <div className="pt-1.5 border-t border-zinc-800/80 flex flex-wrap gap-1.5">
+                                    {item.detalleBarberos.map((db, idx) => (
+                                      <span
+                                        key={db.id || idx}
+                                        className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-[10px] text-zinc-300"
+                                      >
+                                        {db.nombre}: {db.cortesHoy || 0} cortes (${db.comisionBarbero || 0} com.)
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
                       )
                     )}
